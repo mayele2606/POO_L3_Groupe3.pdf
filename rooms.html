@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+
+{% block title %}Chambres - Hôtel Prestige{% endblock %}
+
+{% block content %}
+<div class="fade-in">
+    <!-- En-tête -->
+    <div class="d-flex justify-content-between align-items-center mb-5">
+        <div>
+            <h1 style="font-family: 'Playfair Display', serif; font-size: 2.5rem;">
+                <i class="bi bi-door-open" style="color: var(--primary-accent);"></i> Gestion des Chambres
+            </h1>
+            <p class="text-muted">Gérez l'inventaire de vos chambres avec élégance</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-success" onclick="exportRooms()" title="Exporter en JSON">
+                <i class="bi bi-download"></i> Exporter
+            </button>
+            <button class="btn btn-info" onclick="importRooms()" title="Importer depuis JSON">
+                <i class="bi bi-upload"></i> Importer
+            </button>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#roomModal" onclick="clearRoomForm()" title="Créer une nouvelle chambre">
+                <i class="bi bi-plus-circle"></i> Nouvelle
+            </button>
+        </div>
+    </div>
+
+    <!-- Tableau des chambres -->
+    <div class="card">
+        <div class="card-header">
+            <i class="bi bi-table"></i> Inventaire des chambres
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0" id="roomsTable">
+                    <thead>
+                        <tr>
+                            <th><i class="bi bi-hash"></i> ID</th>
+                            <th><i class="bi bi-door-open"></i> Numéro</th>
+                            <th><i class="bi bi-tag"></i> Type</th>
+                            <th><i class="bi bi-currency-euro"></i> Prix/nuit</th>
+                            <th><i class="bi bi-people"></i> Capacité</th>
+                            <th><i class="bi bi-chat-left-text"></i> Description</th>
+                            <th><i class="bi bi-circle-fill"></i> Statut</th>
+                            <th><i class="bi bi-gear"></i> Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="roomsTableBody">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal pour ajouter/modifier une chambre -->
+<div class="modal fade" id="roomModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="roomModalTitle">
+                    <i class="bi bi-plus-circle"></i> Ajouter une chambre
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="roomForm">
+                    <input type="hidden" id="roomId">
+                    
+                    <div class="mb-3">
+                        <label for="number" class="form-label">
+                            <i class="bi bi-door-open"></i> Numéro de chambre
+                        </label>
+                        <input type="text" class="form-control" id="number" placeholder="Ex: 101, 102, 201..." required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="type" class="form-label">
+                            <i class="bi bi-tag"></i> Type de chambre
+                        </label>
+                        <select class="form-select" id="type" required>
+                            <option value="">-- Sélectionner un type --</option>
+                            <option value="Single">Single</option>
+                            <option value="Double">Double</option>
+                            <option value="Triple">Triple</option>
+                            <option value="Suite">Suite</option>
+                            <option value="Duplex">Duplex</option>
+                        </select>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="price_per_night" class="form-label">
+                                <i class="bi bi-currency-euro"></i> Prix par nuit
+                            </label>
+                            <input type="number" class="form-control" id="price_per_night" step="0.01" placeholder="0.00" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="capacity" class="form-label">
+                                <i class="bi bi-people"></i> Capacité
+                            </label>
+                            <input type="number" class="form-control" id="capacity" placeholder="Nombre de personnes" required>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="description" class="form-label">
+                            <i class="bi bi-chat-left-text"></i> Description
+                        </label>
+                        <textarea class="form-control" id="description" rows="3" placeholder="Décrivez les caractéristiques..."></textarea>
+                    </div>
+                    
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="is_active" checked>
+                        <label class="form-check-label" for="is_active">
+                            <i class="bi bi-circle-fill" style="color: var(--success-color);"></i> Chambre active
+                        </label>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-primary" onclick="saveRoom()">
+                    <i class="bi bi-check-lg"></i> Enregistrer
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', loadRooms);
+
+async function loadRooms() {
+    try {
+        const response = await fetch('/rooms/');
+        const rooms = await response.json();
+        const tbody = document.getElementById('roomsTableBody');
+        tbody.innerHTML = '';
+        
+        if (rooms.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-5"><i class="bi bi-inbox" style="font-size: 2rem; opacity: 0.4;"></i><p class="text-muted mt-2">Aucune chambre enregistrée</p></td></tr>';
+            return;
+        }
+        
+        rooms.forEach(room => {
+            const row = document.createElement('tr');
+            row.innerHTML = `<td><span class="badge bg-secondary">#${room.id}</span></td><td><strong>${room.number}</strong></td><td><span class="badge" style="background: linear-gradient(135deg, var(--primary-accent), var(--primary-accent-dark));">${room.type}</span></td><td><strong>${formatPrice(room.price_per_night)}</strong></td><td>${room.capacity}</td><td><small class="text-muted">${room.description ? room.description.substring(0, 30) + '...' : '-'}</small></td><td><span class="badge ${room.is_active ? 'bg-success' : 'bg-danger'}"><i class="bi bi-circle-fill"></i> ${room.is_active ? 'Active' : 'Inactive'}</span></td><td><div class="btn-group btn-group-sm"><button class="btn btn-outline-primary" onclick="editRoom(${room.id})"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger" onclick="deleteRoom(${room.id})"><i class="bi bi-trash"></i></button></div></td>`;
+            tbody.appendChild(row);
+        });
+    } catch (error) {
+        showNotification('Erreur au chargement', 'danger');
+    }
+}
+
+function clearRoomForm() {
+    document.getElementById('roomId').value = '';
+    document.getElementById('number').value = '';
+    document.getElementById('type').value = '';
+    document.getElementById('price_per_night').value = '';
+    document.getElementById('capacity').value = '';
+    document.getElementById('description').value = '';
+    document.getElementById('is_active').checked = true;
+    document.getElementById('roomModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> Ajouter une chambre';
+}
+
+async function editRoom(id) {
+    try {
+        const response = await fetch('/rooms/' + id);
+        const room = await response.json();
+        document.getElementById('roomId').value = room.id;
+        document.getElementById('number').value = room.number;
+        document.getElementById('type').value = room.type;
+        document.getElementById('price_per_night').value = room.price_per_night;
+        document.getElementById('capacity').value = room.capacity;
+        document.getElementById('description').value = room.description || '';
+        document.getElementById('is_active').checked = room.is_active;
+        document.getElementById('roomModalTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Modifier';
+        new bootstrap.Modal(document.getElementById('roomModal')).show();
+    } catch (error) {
+        showNotification('Erreur au chargement', 'danger');
+    }
+}
+
+async function saveRoom() {
+    const roomData = {
+        number: document.getElementById('number').value,
+        type: document.getElementById('type').value,
+        price_per_night: parseFloat(document.getElementById('price_per_night').value),
+        capacity: parseInt(document.getElementById('capacity').value),
+        description: document.getElementById('description').value,
+        is_active: document.getElementById('is_active').checked
+    };
+    const roomId = document.getElementById('roomId').value;
+    const method = roomId ? 'PUT' : 'POST';
+    const url = roomId ? '/rooms/' + roomId : '/rooms/';
+    try {
+        const response = await fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(roomData)
+        });
+        if (response.ok) {
+            showNotification(roomId ? 'Modifiée' : 'Ajoutée', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('roomModal')).hide();
+            loadRooms();
+        } else {
+            showNotification('Erreur', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur', 'danger');
+    }
+}
+
+async function deleteRoom(id) {
+    if (!confirm('Êtes-vous sûr ?')) return;
+    try {
+        const response = await fetch('/rooms/' + id, { method: 'DELETE' });
+        if (response.ok) {
+            showNotification('Supprimée', 'success');
+            loadRooms();
+        } else {
+            showNotification('Erreur', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur', 'danger');
+    }
+}
+
+async function exportRooms() {
+    try {
+        const response = await fetch('/rooms/export/json');
+        const data = await response.json();
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'chambres_' + new Date().toISOString().split('T')[0] + '.json';
+        a.click();
+        showNotification('Exporté', 'success');
+    } catch (error) {
+        showNotification('Erreur', 'danger');
+    }
+}
+
+function importRooms() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = async function(e) {
+        const file = e.target.files[0];
+        const text = await file.text();
+        try {
+            const rooms = JSON.parse(text);
+            const response = await fetch('/rooms/import/json', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(rooms)
+            });
+            if (response.ok) {
+                showNotification('Importé', 'success');
+                loadRooms();
+            } else {
+                showNotification('Erreur', 'danger');
+            }
+        } catch (error) {
+            showNotification('Erreur format', 'danger');
+        }
+    };
+    input.click();
+}
+</script>
+{% endblock %}

@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+
+{% block title %}Clients - Hôtel Réservation{% endblock %}
+
+{% block content %}
+<div class="fade-in">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1><i class="bi bi-people"></i> Gestion des Clients</h1>
+        <div>
+            <button class="btn btn-success me-2" onclick="exportClients()">
+                <i class="bi bi-download"></i> Exporter JSON
+            </button>
+            <button class="btn btn-info me-2" onclick="importClients()">
+                <i class="bi bi-upload"></i> Importer JSON
+            </button>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#clientModal" onclick="clearClientForm()">
+                <i class="bi bi-plus-lg"></i> Nouveau client
+            </button>
+        </div>
+    </div>
+
+    <!-- Barre de recherche -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" id="searchClient" placeholder="Rechercher un client..." onkeyup="filterClients()">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tableau des clients -->
+    <div class="card">
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover" id="clientsTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Prénom</th>
+                            <th>Nom</th>
+                            <th>Email</th>
+                            <th>Téléphone</th>
+                            <th>Adresse</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="clientsTableBody">
+                        <!-- Les données seront chargées dynamiquement -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal pour ajouter/modifier un client -->
+<div class="modal fade" id="clientModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title" id="clientModalTitle">Ajouter un client</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="clientForm">
+                    <input type="hidden" id="clientId">
+                    <div class="mb-3">
+                        <label for="first_name" class="form-label">Prénom</label>
+                        <input type="text" class="form-control" id="first_name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="last_name" class="form-label">Nom</label>
+                        <input type="text" class="form-control" id="last_name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="email" class="form-label">Email</label>
+                        <input type="email" class="form-control" id="email" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="phone" class="form-label">Téléphone</label>
+                        <input type="tel" class="form-control" id="phone">
+                    </div>
+                    <div class="mb-3">
+                        <label for="address" class="form-label">Adresse</label>
+                        <textarea class="form-control" id="address" rows="2"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-success" onclick="saveClient()">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Charger les clients au chargement de la page
+document.addEventListener('DOMContentLoaded', loadClients);
+
+async function loadClients() {
+    try {
+        const response = await fetch('/clients/');
+        const clients = await response.json();
+        displayClients(clients);
+    } catch (error) {
+        showNotification('Erreur lors du chargement des clients', 'danger');
+    }
+}
+
+function displayClients(clients) {
+    const tbody = document.getElementById('clientsTableBody');
+    tbody.innerHTML = '';
+    
+    clients.forEach(client => {
+        tbody.innerHTML += `
+            <tr>
+                <td>${client.id}</td>
+                <td>${client.first_name}</td>
+                <td>${client.last_name}</td>
+                <td><i class="bi bi-envelope"></i> ${client.email}</td>
+                <td><i class="bi bi-telephone"></i> ${client.phone || '-'}</td>
+                <td><i class="bi bi-geo-alt"></i> ${client.address || '-'}</td>
+                <td>
+                    <button class="btn btn-sm btn-warning" onclick="editClient(${client.id})">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteClient(${client.id})">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                    <button class="btn btn-sm btn-info" onclick="viewClientReservations(${client.id})">
+                        <i class="bi bi-calendar"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+}
+
+function filterClients() {
+    const searchTerm = document.getElementById('searchClient').value.toLowerCase();
+    const rows = document.getElementById('clientsTableBody').getElementsByTagName('tr');
+    
+    Array.from(rows).forEach(row => {
+        const text = row.textContent.toLowerCase();
+        row.style.display = text.includes(searchTerm) ? '' : 'none';
+    });
+}
+
+function clearClientForm() {
+    document.getElementById('clientId').value = '';
+    document.getElementById('first_name').value = '';
+    document.getElementById('last_name').value = '';
+    document.getElementById('email').value = '';
+    document.getElementById('phone').value = '';
+    document.getElementById('address').value = '';
+    document.getElementById('clientModalTitle').textContent = 'Ajouter un client';
+}
+
+async function editClient(id) {
+    try {
+        const response = await fetch(`/clients/${id}`);
+        const client = await response.json();
+        
+        document.getElementById('clientId').value = client.id;
+        document.getElementById('first_name').value = client.first_name;
+        document.getElementById('last_name').value = client.last_name;
+        document.getElementById('email').value = client.email;
+        document.getElementById('phone').value = client.phone || '';
+        document.getElementById('address').value = client.address || '';
+        document.getElementById('clientModalTitle').textContent = 'Modifier le client';
+        
+        new bootstrap.Modal(document.getElementById('clientModal')).show();
+    } catch (error) {
+        showNotification('Erreur lors du chargement du client', 'danger');
+    }
+}
+
+async function saveClient() {
+    const clientData = {
+        first_name: document.getElementById('first_name').value,
+        last_name: document.getElementById('last_name').value,
+        email: document.getElementById('email').value,
+        phone: document.getElementById('phone').value,
+        address: document.getElementById('address').value
+    };
+    
+    const clientId = document.getElementById('clientId').value;
+    const method = clientId ? 'PUT' : 'POST';
+    const url = clientId ? `/clients/${clientId}` : '/clients/';
+    
+    try {
+        const response = await fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(clientData)
+        });
+        
+        if (response.ok) {
+            showNotification(clientId ? 'Client modifié avec succès' : 'Client ajouté avec succès');
+            bootstrap.Modal.getInstance(document.getElementById('clientModal')).hide();
+            loadClients();
+        } else {
+            const error = await response.json();
+            showNotification(error.detail || 'Erreur lors de l\'enregistrement', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur lors de l\'enregistrement', 'danger');
+    }
+}
+
+async function deleteClient(id) {
+    if (!confirm('Êtes-vous sûr de vouloir supprimer ce client ?')) return;
+    
+    try {
+        const response = await fetch(`/clients/${id}`, { method: 'DELETE' });
+        
+        if (response.ok) {
+            showNotification('Client supprimé avec succès');
+            loadClients();
+        } else {
+            showNotification('Erreur lors de la suppression', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur lors de la suppression', 'danger');
+    }
+}
+
+function viewClientReservations(clientId) {
+    window.location.href = `/reservations?client_id=${clientId}`;
+}
+
+async function exportClients() {
+    try {
+        const response = await fetch('/clients/');
+        const data = await response.json();
+        
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `clients_${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        
+        showNotification('Export réussi');
+    } catch (error) {
+        showNotification('Erreur lors de l\'export', 'danger');
+    }
+}
+
+function importClients() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    
+    input.onchange = async function(e) {
+        const file = e.target.files[0];
+        const text = await file.text();
+        
+        try {
+            const clients = JSON.parse(text);
+            
+            for (const client of clients) {
+                await fetch('/clients/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(client)
+                });
+            }
+            
+            showNotification('Import réussi');
+            loadClients();
+        } catch (error) {
+            showNotification('Format de fichier invalide', 'danger');
+        }
+    };
+    
+    input.click();
+}
+</script>
+{% endblock %}

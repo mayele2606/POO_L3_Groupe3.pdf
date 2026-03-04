@@ -1,0 +1,415 @@
+{% extends "base.html" %}
+
+{% block title %}Réservations - Hôtel Réservation{% endblock %}
+
+{% block content %}
+<div class="fade-in">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1><i class="bi bi-calendar-check"></i> Gestion des Réservations</h1>
+        <div>
+            <button class="btn btn-success me-2" onclick="exportReservations()">
+                <i class="bi bi-download"></i> Exporter JSON
+            </button>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#reservationModal" onclick="clearReservationForm()">
+                <i class="bi bi-plus-lg"></i> Nouvelle réservation
+            </button>
+        </div>
+    </div>
+
+    <!-- Filtres -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3">
+                    <label class="form-label">Statut</label>
+                    <select class="form-select" id="statusFilter" onchange="filterReservations()">
+                        <option value="all">Tous</option>
+                        <option value="confirmed">Confirmées</option>
+                        <option value="cancelled">Annulées</option>
+                        <option value="completed">Terminées</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Date début</label>
+                    <input type="date" class="form-control" id="dateFilter" onchange="filterReservations()">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">&nbsp;</label>
+                    <button class="btn btn-secondary d-block" onclick="resetFilters()">
+                        <i class="bi bi-arrow-counterclockwise"></i> Réinitialiser
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tableau des réservations -->
+    <div class="card">
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover" id="reservationsTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Client</th>
+                            <th>Chambre</th>
+                            <th>Arrivée</th>
+                            <th>Départ</th>
+                            <th>Nuits</th>
+                            <th>Prix total</th>
+                            <th>Statut</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="reservationsTableBody">
+                        <!-- Les données seront chargées dynamiquement -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal pour ajouter/modifier une réservation -->
+<div class="modal fade" id="reservationModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-info text-white">
+                <h5 class="modal-title" id="reservationModalTitle">Nouvelle réservation</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="reservationForm">
+                    <input type="hidden" id="reservationId">
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="client_id" class="form-label">Client</label>
+                            <select class="form-select" id="client_id" required>
+                                <option value="">Sélectionner un client</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="room_id" class="form-label">Chambre</label>
+                            <select class="form-select" id="room_id" required onchange="updateRoomPrice()">
+                                <option value="">Sélectionner une chambre</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="check_in" class="form-label">Date d'arrivée</label>
+                            <input type="date" class="form-control" id="check_in" required onchange="checkAvailability()">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="check_out" class="form-label">Date de départ</label>
+                            <input type="date" class="form-control" id="check_out" required onchange="checkAvailability()">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="status" class="form-label">Statut</label>
+                            <select class="form-select" id="status">
+                                <option value="confirmed">Confirmée</option>
+                                <option value="cancelled">Annulée</option>
+                                <option value="completed">Terminée</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Prix total</label>
+                            <div class="input-group">
+                                <span class="input-group-text">€</span>
+                                <input type="text" class="form-control" id="total_price" readonly>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Indicateur de disponibilité -->
+                    <div id="availabilityIndicator" class="alert" style="display: none;"></div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-info" onclick="saveReservation()">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Charger les données au chargement de la page
+document.addEventListener('DOMContentLoaded', function() {
+    loadReservations();
+    loadClientsSelect();
+    loadRoomsSelect();
+});
+
+async function loadReservations() {
+    try {
+        const response = await fetch('/reservations/');
+        const reservations = await response.json();
+        
+        // Charger les détails des clients et chambres
+        const clients = await (await fetch('/clients/')).json();
+        const rooms = await (await fetch('/rooms/')).json();
+        
+        const clientsMap = new Map(clients.map(c => [c.id, c]));
+        const roomsMap = new Map(rooms.map(r => [r.id, r]));
+        
+        displayReservations(reservations, clientsMap, roomsMap);
+    } catch (error) {
+        showNotification('Erreur lors du chargement des réservations', 'danger');
+    }
+}
+
+function displayReservations(reservations, clientsMap, roomsMap) {
+    const tbody = document.getElementById('reservationsTableBody');
+    tbody.innerHTML = '';
+    
+    reservations.forEach(res => {
+        const client = clientsMap.get(res.client_id) || { first_name: 'Inconnu', last_name: '' };
+        const room = roomsMap.get(res.room_id) || { number: 'Inconnue' };
+        
+        const checkIn = new Date(res.check_in);
+        const checkOut = new Date(res.check_out);
+        const nights = Math.round((checkOut - checkIn) / (1000 * 60 * 60 * 24));
+        
+        let statusClass = 'bg-success';
+        if (res.status === 'cancelled') statusClass = 'bg-danger';
+        if (res.status === 'completed') statusClass = 'bg-secondary';
+        
+        tbody.innerHTML += `
+            <tr>
+                <td>${res.id}</td>
+                <td><strong>${client.first_name} ${client.last_name}</strong></td>
+                <td>Chambre ${room.number}</td>
+                <td><i class="bi bi-calendar"></i> ${formatDate(res.check_in)}</td>
+                <td><i class="bi bi-calendar"></i> ${formatDate(res.check_out)}</td>
+                <td><span class="badge bg-info">${nights} nuits</span></td>
+                <td><strong>${formatPrice(res.total_price)}</strong></td>
+                <td><span class="badge ${statusClass}">${res.status}</span></td>
+                <td>
+                    <button class="btn btn-sm btn-warning" onclick="editReservation(${res.id})">
+                        <i class="bi bi-pencil"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="cancelReservation(${res.id})">
+                        <i class="bi bi-x-circle"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+}
+
+async function loadClientsSelect() {
+    try {
+        const response = await fetch('/clients/');
+        const clients = await response.json();
+        const select = document.getElementById('client_id');
+        
+        clients.forEach(client => {
+            select.innerHTML += `<option value="${client.id}">${client.first_name} ${client.last_name}</option>`;
+        });
+    } catch (error) {
+        showNotification('Erreur lors du chargement des clients', 'danger');
+    }
+}
+
+async function loadRoomsSelect() {
+    try {
+        const response = await fetch('/rooms/');
+        const rooms = await response.json();
+        const select = document.getElementById('room_id');
+        
+        rooms.filter(r => r.is_active).forEach(room => {
+            select.innerHTML += `<option value="${room.id}" data-price="${room.price_per_night}">Chambre ${room.number} - ${room.type} (${formatPrice(room.price_per_night)}/nuit)</option>`;
+        });
+    } catch (error) {
+        showNotification('Erreur lors du chargement des chambres', 'danger');
+    }
+}
+
+function updateRoomPrice() {
+    const select = document.getElementById('room_id');
+    const selected = select.options[select.selectedIndex];
+    const price = selected.dataset.price;
+    
+    if (price) {
+        calculateTotalPrice();
+    }
+}
+
+function calculateTotalPrice() {
+    const checkIn = document.getElementById('check_in').value;
+    const checkOut = document.getElementById('check_out').value;
+    const select = document.getElementById('room_id');
+    const selected = select.options[select.selectedIndex];
+    const pricePerNight = parseFloat(selected.dataset.price || 0);
+    
+    if (checkIn && checkOut && pricePerNight) {
+        const start = new Date(checkIn);
+        const end = new Date(checkOut);
+        const nights = Math.round((end - start) / (1000 * 60 * 60 * 24));
+        
+        if (nights > 0) {
+            const total = nights * pricePerNight;
+            document.getElementById('total_price').value = total.toFixed(2);
+        }
+    }
+}
+
+async function checkAvailability() {
+    const roomId = document.getElementById('room_id').value;
+    const checkIn = document.getElementById('check_in').value;
+    const checkOut = document.getElementById('check_out').value;
+    const indicator = document.getElementById('availabilityIndicator');
+    
+    if (!roomId || !checkIn || !checkOut) {
+        indicator.style.display = 'none';
+        return;
+    }
+    
+    if (!validateDates(checkIn, checkOut)) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/availability/rooms/${roomId}?check_in=${checkIn}&check_out=${checkOut}`);
+        const data = await response.json();
+        
+        indicator.style.display = 'block';
+        
+        if (data.is_available) {
+            indicator.className = 'alert alert-success';
+            indicator.innerHTML = '<i class="bi bi-check-circle"></i> Chambre disponible pour ces dates';
+            calculateTotalPrice();
+        } else {
+            indicator.className = 'alert alert-danger';
+            indicator.innerHTML = '<i class="bi bi-exclamation-triangle"></i> Chambre non disponible pour ces dates';
+        }
+    } catch (error) {
+        console.error('Erreur lors de la vérification', error);
+    }
+}
+
+function clearReservationForm() {
+    document.getElementById('reservationId').value = '';
+    document.getElementById('client_id').value = '';
+    document.getElementById('room_id').value = '';
+    document.getElementById('check_in').value = '';
+    document.getElementById('check_out').value = '';
+    document.getElementById('status').value = 'confirmed';
+    document.getElementById('total_price').value = '';
+    document.getElementById('availabilityIndicator').style.display = 'none';
+    document.getElementById('reservationModalTitle').textContent = 'Nouvelle réservation';
+}
+
+async function editReservation(id) {
+    try {
+        const response = await fetch(`/reservations/${id}`);
+        const reservation = await response.json();
+        
+        document.getElementById('reservationId').value = reservation.id;
+        document.getElementById('client_id').value = reservation.client_id;
+        document.getElementById('room_id').value = reservation.room_id;
+        document.getElementById('check_in').value = reservation.check_in;
+        document.getElementById('check_out').value = reservation.check_out;
+        document.getElementById('status').value = reservation.status;
+        document.getElementById('total_price').value = reservation.total_price;
+        document.getElementById('reservationModalTitle').textContent = 'Modifier la réservation';
+        
+        // Vérifier la disponibilité
+        await checkAvailability();
+        
+        new bootstrap.Modal(document.getElementById('reservationModal')).show();
+    } catch (error) {
+        showNotification('Erreur lors du chargement de la réservation', 'danger');
+    }
+}
+
+async function saveReservation() {
+    const reservationData = {
+        client_id: parseInt(document.getElementById('client_id').value),
+        room_id: parseInt(document.getElementById('room_id').value),
+        check_in: document.getElementById('check_in').value,
+        check_out: document.getElementById('check_out').value,
+        status: document.getElementById('status').value
+    };
+    
+    const reservationId = document.getElementById('reservationId').value;
+    const method = reservationId ? 'PUT' : 'POST';
+    const url = reservationId ? `/reservations/${reservationId}` : '/reservations/';
+    
+    try {
+        const response = await fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reservationData)
+        });
+        
+        if (response.ok) {
+            showNotification(reservationId ? 'Réservation modifiée avec succès' : 'Réservation créée avec succès');
+            bootstrap.Modal.getInstance(document.getElementById('reservationModal')).hide();
+            loadReservations();
+        } else {
+            const error = await response.json();
+            showNotification(error.detail || 'Erreur lors de l\'enregistrement', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur lors de l\'enregistrement', 'danger');
+    }
+}
+
+async function cancelReservation(id) {
+    if (!confirm('Êtes-vous sûr de vouloir annuler cette réservation ?')) return;
+    
+    try {
+        const response = await fetch(`/reservations/${id}`, { method: 'DELETE' });
+        
+        if (response.ok) {
+            showNotification('Réservation annulée avec succès');
+            loadReservations();
+        } else {
+            showNotification('Erreur lors de l\'annulation', 'danger');
+        }
+    } catch (error) {
+        showNotification('Erreur lors de l\'annulation', 'danger');
+    }
+}
+
+function filterReservations() {
+    const status = document.getElementById('statusFilter').value;
+    const date = document.getElementById('dateFilter').value;
+    
+    // Ici vous pouvez implémenter le filtrage côté client
+    // ou recharger avec des paramètres
+    loadReservations();
+}
+
+function resetFilters() {
+    document.getElementById('statusFilter').value = 'all';
+    document.getElementById('dateFilter').value = '';
+    loadReservations();
+}
+
+async function exportReservations() {
+    try {
+        const response = await fetch('/reservations/');
+        const data = await response.json();
+        
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `reservations_${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        
+        showNotification('Export réussi');
+    } catch (error) {
+        showNotification('Erreur lors de l\'export', 'danger');
+    }
+}
+</script>
+{% endblock %}
